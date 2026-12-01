@@ -22,6 +22,7 @@ const loader = document.querySelector('#loader');
 const loaderText = document.querySelector('#loaderText');
 const treePoint = document.querySelector('#treePoint');
 let trees = [], treeDataLoaded = false, audioContext = null, activeOscillators = [], fieldTimer = null, watchId = null, wakeLock = null, isWalking = false;
+let calibrationUntil = 0;
 let field = { life: 0, maturity: 0, diversity: 0, nearby: 0, nearest: null, canopy: 0 };
 let lastPosition = null, stationarySince = 0, lastWalkingSignalAt = 0;
 let selectedLocalTree = null;
@@ -162,6 +163,11 @@ function createConcretePattern(context, reading) {
   const density = clamp((reading.nearby || 0) / 8, 0, 1), strength = .34 + density * .06;
   playPulse(context, { frequency: 44 + density * 2, strength, offset: 0, duration: 125 });
 }
+function createCalibrationPattern(context) {
+  const flutter = 44 + Math.sin(Date.now() / 170) * 5;
+  playPulse(context, { frequency: flutter, strength: .3, offset: 0, duration: 105 });
+  if (Math.random() > .28) playPulse(context, { frequency: flutter + 6, strength: .22, offset: 145, duration: 80, type: 'triangle' });
+}
 function createThresholdPattern(context, reading) {
   createConcretePattern(context, reading);
   const approach = reading.nearest ? clamp(1 - reading.nearest.distance / INFLUENCE_RADIUS_METRES, 0, 1) : 0;
@@ -267,6 +273,7 @@ function createArrivalPattern(context, reading) {
 }
 function playFieldCycle() {
   const context = getAudioContext(); if (!context) return;
+  if (contactPhase === 'silent' && Date.now() < calibrationUntil) { createCalibrationPattern(context); return; }
   if (contactPhase === 'silent' || (contactPhase === 'presence' && !encounterConfirmed)) createConcretePattern(context, field);
   else if (contactPhase !== 'responding') return;
   else if (field.life < .23) createConcretePattern(context, field);
@@ -279,7 +286,7 @@ function playFieldCycle() {
     if (Date.now() - lastContactAccentAt > 4800) { createContactPattern(context, field); lastContactAccentAt = Date.now(); }
   }
 }
-function scheduleFieldCycle() { if (!isWalking) return; playFieldCycle(); fieldTimer = window.setTimeout(scheduleFieldCycle, contactPhase === 'silent' || (contactPhase === 'presence' && !encounterConfirmed) ? 3000 : 900); }
+function scheduleFieldCycle() { if (!isWalking) return; playFieldCycle(); const calibration = contactPhase === 'silent' && Date.now() < calibrationUntil; fieldTimer = window.setTimeout(scheduleFieldCycle, calibration ? 700 : (contactPhase === 'silent' || (contactPhase === 'presence' && !encounterConfirmed) ? 3000 : 900)); }
 function stopPresence() {
   if (presenceOscillator) { try { presenceOscillator.stop(); } catch { /* already ended */ } }
   if (presenceLfo) { try { presenceLfo.stop(); } catch { /* already ended */ } }
@@ -315,6 +322,7 @@ function selectLocalEncounter() {
   // arm sweep. This is especially important for an unmapped/local encounter:
   // creating the temporary tree must never connect by itself.
   startPresence(field);
+  if (contactPhase === 'presence' && !encounterConfirmed) confirmEncounter('the connection is open');
 }
 function captureHeading(event) {
   if (!orientationListening || typeof event.alpha !== 'number') return;
@@ -419,7 +427,7 @@ function startField() {
   // Each run gets a fresh gesture window. Keep the permission decision, but do
   // not carry heading or motion evidence over from the previous encounter.
   resetGestureState(); selectedLocalTree = null; contactPhase = 'silent'; encounterConfirmed = false; connectionLostUntil = 0;
-  isWalking = true; journeyStartedAt = Date.now(); window.clearTimeout(journeyInstructionTimer); journeyInstructionTimer = window.setTimeout(() => { if (isWalking && contactPhase === 'silent') instruction.textContent = journeyInstruction(); }, 5000); startButton.disabled = true; startButton.textContent = 'reading the connection'; stopButton.disabled = false; app.classList.add('active'); showConcreteBaseline();
+  isWalking = true; journeyStartedAt = Date.now(); calibrationUntil = Date.now() + 10000; window.clearTimeout(journeyInstructionTimer); journeyInstructionTimer = window.setTimeout(() => { if (isWalking && contactPhase === 'silent') instruction.textContent = journeyInstruction(); }, 5000); startButton.disabled = true; startButton.textContent = 'begin encounter'; stopButton.disabled = false; app.classList.add('active'); showConcreteBaseline();
   try {
     getAudioContext();
     requestOrientation().then((motionReady) => {
