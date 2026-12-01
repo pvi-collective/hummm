@@ -21,7 +21,7 @@ const stopButton = document.querySelector('#stopButton');
 const loader = document.querySelector('#loader');
 const loaderText = document.querySelector('#loaderText');
 const treePoint = document.querySelector('#treePoint');
-let trees = [], audioContext = null, activeOscillators = [], fieldTimer = null, watchId = null, wakeLock = null, isWalking = false;
+let trees = [], treeDataLoaded = false, audioContext = null, activeOscillators = [], fieldTimer = null, watchId = null, wakeLock = null, isWalking = false;
 let field = { life: 0, maturity: 0, diversity: 0, nearby: 0, nearest: null, canopy: 0 };
 let lastPosition = null, stationarySince = 0, lastWalkingSignalAt = 0;
 let selectedLocalTree = null;
@@ -74,10 +74,15 @@ function showConcreteBaseline() {
   field = { life: 0, maturity: 0, diversity: 0, nearby: 0, nearest: null, canopy: 0 };
   connectorTitle.textContent = 'connector'; instruction.textContent = 'move · find a tree';
   app.classList.remove('is-threshold', 'is-living', 'is-contact');
-  status.textContent = 'gps active · finding a tree';
+  status.textContent = treeDataLoaded ? `tree data loaded · ${trees.length} perth trees` : 'gps active · finding a tree';
   gpsPoint.textContent = 'gps point · acquiring';
   debug.textContent = 'signal 0 · maturity 0 · diversity 0 · gps waiting';
   treePoint.textContent = 'nearest tree · waiting';
+}
+function resetGestureState() {
+  orientationHeading = null; orientationTravel = 0; motionTravel = 0; lastMotionTime = 0;
+  lastGestureTime = 0; lastAcceleration = null; lastRotationVector = null;
+  coherentMotionMs = 0; motionEvidenceMs = 0;
 }
 function journeyInstruction() {
   return journeyStartedAt && Date.now() - journeyStartedAt >= 5000
@@ -411,6 +416,9 @@ function locationProbeError(error) {
 }
 function startField() {
   if (!navigator.geolocation) { status.textContent = 'location is unavailable in this browser'; return; }
+  // Each run gets a fresh gesture window. Keep the permission decision, but do
+  // not carry heading or motion evidence over from the previous encounter.
+  resetGestureState(); selectedLocalTree = null; contactPhase = 'silent'; encounterConfirmed = false; connectionLostUntil = 0;
   isWalking = true; journeyStartedAt = Date.now(); window.clearTimeout(journeyInstructionTimer); journeyInstructionTimer = window.setTimeout(() => { if (isWalking && contactPhase === 'silent') instruction.textContent = journeyInstruction(); }, 5000); startButton.disabled = true; startButton.textContent = 'reading the connection'; stopButton.disabled = false; app.classList.add('active'); showConcreteBaseline();
   try {
     getAudioContext();
@@ -432,6 +440,7 @@ function stopField() { isWalking = false; window.clearTimeout(journeyInstruction
 document.addEventListener('visibilitychange', () => { if (isWalking && document.visibilityState === 'visible' && !wakeLock) requestWakeLock(); });
 fetch(DATA_URL).then((response) => { if (!response.ok) throw new Error('Tree data could not load'); return response.json(); }).then((data) => {
   trees = data.features.filter((tree) => tree.geometry?.type === 'Point' && tree.properties?.RETIRED !== 'Yes').concat(manualContactTrees);
+  treeDataLoaded = true;
   app.setAttribute('aria-busy', 'false'); loader.hidden = true; startButton.disabled = false; startButton.textContent = 'begin encounter'; status.textContent = `${trees.length} perth trees ready`;
 }).catch(() => { app.setAttribute('aria-busy', 'false'); loaderText.textContent = 'connection unavailable'; status.textContent = 'tree data could not load'; debug.textContent = 'check your connection, then reload.'; });
 startButton.addEventListener('click', startField); stopButton.addEventListener('click', stopField);
