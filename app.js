@@ -126,7 +126,10 @@ function updateField(position) {
     } else selectedLocalTree = null;
   }
   if (contactPhase === 'silent') {
-    const mappedNearby = field.nearest && field.nearest.distance <= GESTURE_RADIUS_METRES;
+    // Keep the journey quiet until the participant is genuinely near the tree.
+    // The wider gesture radius is only for allowing an unmapped/local encounter;
+    // it should not announce a nearby tree from across the street.
+    const mappedNearby = field.nearest && field.nearest.distance <= CONTACT_RADIUS_METRES;
     const stationary = stationarySince && Date.now() - stationarySince > 1200 && Date.now() - lastWalkingSignalAt > 1200;
     const connectionLost = connectionLostUntil > Date.now();
     connectorTitle.textContent = mappedNearby && !connectionLost ? 'tree nearby' : 'connector';
@@ -146,7 +149,7 @@ function updateField(position) {
   debug.textContent = `signal ${Math.round(field.life * 100)} · maturity ${Math.round(field.maturity * 100)} · diversity ${Math.round(field.diversity * 100)} · gps ±${Math.round(position.coords.accuracy)}m${wakeLock ? ' · screen awake' : ''}`;
   const nearestLabel = field.nearest?.tree.properties?.MANUAL_CONTACT ? 'local encounter' : 'nearest tree';
   treePoint.textContent = field.nearest ? `${nearestLabel} · ${field.nearest.signature.name} · ${Math.round(field.nearest.distance)}m · id ${field.nearest.signature.id}` : 'nearest tree · none in range';
-  if (isWalking && connectionLostUntil <= Date.now() && field.nearest && field.nearest.distance <= GESTURE_RADIUS_METRES) enterContact();
+  if (isWalking && connectionLostUntil <= Date.now() && field.nearest && field.nearest.distance <= CONTACT_RADIUS_METRES) enterContact();
   else if (isWalking && (!field.nearest || field.nearest.distance > (contactPhase === 'responding' ? CONNECTION_EXIT_RADIUS_METRES : GESTURE_EXIT_RADIUS_METRES))) leaveContact();
 }
 function playPulse(context, { frequency, strength, offset, duration, type = 'sine' }) {
