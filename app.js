@@ -305,7 +305,10 @@ function selectLocalEncounter() {
   connectorTitle.textContent = 'tree nearby'; instruction.textContent = 'circle complete · opening connection';
   const encounterLabel = field.nearest.tree.properties?.MANUAL_CONTACT ? 'local encounter' : 'nearest tree';
   treePoint.textContent = `${encounterLabel} · ${field.nearest.signature.name} · ${Math.round(field.nearest.distance)}m · id ${field.nearest.signature.id}`;
-  startPresence(field); confirmEncounter();
+  // Stay in the nearby state until the participant completes the deliberate
+  // arm sweep. This is especially important for an unmapped/local encounter:
+  // creating the temporary tree must never connect by itself.
+  startPresence(field);
 }
 function captureHeading(event) {
   if (!orientationListening || typeof event.alpha !== 'number') return;
@@ -319,7 +322,10 @@ function captureMotion(event) {
   const linearAcceleration = event.acceleration;
   const linearMagnitude = linearAcceleration ? Math.sqrt((linearAcceleration.x || 0) ** 2 + (linearAcceleration.y || 0) ** 2 + (linearAcceleration.z || 0) ** 2) : 0;
   const gpsWalking = Number.isFinite(gpsSpeed) && gpsSpeed > .3;
-  const physicalWalking = linearMagnitude > 1.2 && (!stationarySince || Date.now() - stationarySince < 1200);
+  // Do not classify a hand-held arm sweep as walking. GPS distance/speed is the
+  // authoritative travel signal; accelerometer movement is reserved for gesture
+  // evidence so the connection cannot be reset mid-circle.
+  const physicalWalking = false;
   if (gpsWalking || physicalWalking) {
     lastWalkingSignalAt = Date.now();
     orientationTravel = 0; motionTravel = 0; coherentMotionMs = 0; motionEvidenceMs = 0; lastGestureTime = 0; return;
@@ -345,7 +351,11 @@ function checkRotationProgress() {
     connectorTitle.textContent = 'tree nearby';
     instruction.textContent = `turning · ${Math.round(clamp(travel / ROTATION_TARGET_DEGREES, 0, 1) * 100)}%`;
   }
-  if (stationary && travel >= ROTATION_TARGET_DEGREES) {
+  // Heading change alone is too permissive: standing up or turning the body can
+  // create a large alpha delta. Require sustained, deliberate device motion as
+  // corroborating evidence for the full-circle gesture.
+  const deliberateSweep = motionTravel >= 55 || (coherentMotionMs >= 360 && motionEvidenceMs >= 260);
+  if (stationary && travel >= ROTATION_TARGET_DEGREES && deliberateSweep) {
     connectorTitle.textContent = 'tree nearby'; instruction.textContent = 'circle complete · opening connection';
     if (contactPhase === 'presence') confirmEncounter('the connection is open');
     else if (contactPhase === 'silent') selectLocalEncounter();
