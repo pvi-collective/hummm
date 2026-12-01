@@ -85,9 +85,7 @@ function resetGestureState() {
   coherentMotionMs = 0; motionEvidenceMs = 0;
 }
 function journeyInstruction() {
-  return journeyStartedAt && Date.now() - journeyStartedAt >= 5000
-    ? 'on arrival · hold the phone out · rotate once through a full circle'
-    : 'move · find a tree';
+  return 'move · find a tree';
 }
 function updateField(position) {
   if (lastPosition) {
@@ -133,11 +131,11 @@ function updateField(position) {
     const connectionLost = connectionLostUntil > Date.now();
     connectorTitle.textContent = mappedNearby && !connectionLost ? 'tree nearby' : 'connector';
     instruction.textContent = connectionLost
-      ? 'connection lost · move closer to reconnect'
+      ? 'connection lost'
       : mappedNearby
-      ? 'move closer · be near'
+      ? 'hold the phone out · circle once'
       : stationary
-        ? 'pause here · breathe · then hold your phone out · rotate once through a full circle'
+        ? 'hold the phone out · circle once'
         : journeyInstruction();
   }
   const nearTree = field.nearest?.distance || Infinity;
@@ -307,7 +305,7 @@ function selectLocalEncounter() {
   }
   selectedLocalTree = field.nearest;
   contactPhase = 'presence'; encounterConfirmed = false; orientationTravel = 0; motionTravel = 0; interactionMovement = 0;
-  connectorTitle.textContent = 'tree nearby'; instruction.textContent = 'circle complete · opening connection';
+  connectorTitle.textContent = 'tree nearby'; instruction.textContent = 'hold the phone out · circle once';
   const encounterLabel = field.nearest.tree.properties?.MANUAL_CONTACT ? 'local encounter' : 'nearest tree';
   treePoint.textContent = `${encounterLabel} · ${field.nearest.signature.name} · ${Math.round(field.nearest.distance)}m · id ${field.nearest.signature.id}`;
   // Stay in the nearby state until the participant completes the deliberate
@@ -354,14 +352,14 @@ function checkRotationProgress() {
   const travel = orientationTravel, stationary = stationarySince && Date.now() - stationarySince > 1200 && Date.now() - lastWalkingSignalAt > 1200;
   if (!encounterConfirmed && stationary && travel > 0 && (contactPhase === 'presence' || contactPhase === 'silent')) {
     connectorTitle.textContent = 'tree nearby';
-    instruction.textContent = `turning · ${Math.round(clamp(travel / ROTATION_TARGET_DEGREES, 0, 1) * 100)}%`;
+    instruction.textContent = 'hold the phone out · circle once';
   }
   // Heading change alone is too permissive: standing up or turning the body can
   // create a large alpha delta. Require sustained, deliberate device motion as
   // corroborating evidence for the full-circle gesture.
   const deliberateSweep = motionTravel >= 55 || (coherentMotionMs >= 360 && motionEvidenceMs >= 260);
   if (stationary && travel >= ROTATION_TARGET_DEGREES && deliberateSweep) {
-    connectorTitle.textContent = 'tree nearby'; instruction.textContent = 'circle complete · opening connection';
+  connectorTitle.textContent = 'tree nearby'; instruction.textContent = 'hold the phone out · circle once';
     if (contactPhase === 'presence') confirmEncounter('the connection is open');
     else if (contactPhase === 'silent') selectLocalEncounter();
   }
@@ -389,20 +387,19 @@ async function requestOrientation() {
 function confirmEncounter(message = 'the connection is open') {
   if (encounterConfirmed || contactPhase === 'silent') return;
   encounterConfirmed = true; contactPhase = 'responding'; window.clearTimeout(contactTimer); contactTimer = null;
-  const profile = field.nearest?.signature?.profile || 'local encounter';
-  interactionMovement = 0; app.classList.add('is-contact'); connectorTitle.textContent = 'contact'; instruction.textContent = `${profile} · ${message}`;
+  interactionMovement = 0; app.classList.add('is-contact'); connectorTitle.textContent = 'contact'; instruction.textContent = 'connection open';
   const context = getAudioContext(); if (context) { createArrivalPattern(context, field); startContactBed(context, field); }
 }
 function enterContact() {
   if (contactPhase !== 'silent') return;
-  connectionLostUntil = 0; encounterConfirmed = false; selectedLocalTree = field.nearest; orientationHeading = null; orientationTravel = 0; motionTravel = 0; lastMotionTime = 0; lastGestureTime = 0; lastAcceleration = null; lastRotationVector = null; coherentMotionMs = 0; motionEvidenceMs = 0; interactionMovement = 0; contactPhase = 'presence'; connectorTitle.textContent = 'tree nearby'; instruction.textContent = 'pause here · breathe · then hold your phone out · rotate once through a full circle'; startPresence(field);
+  connectionLostUntil = 0; encounterConfirmed = false; selectedLocalTree = field.nearest; orientationHeading = null; orientationTravel = 0; motionTravel = 0; lastMotionTime = 0; lastGestureTime = 0; lastAcceleration = null; lastRotationVector = null; coherentMotionMs = 0; motionEvidenceMs = 0; interactionMovement = 0; contactPhase = 'presence'; connectorTitle.textContent = 'tree nearby'; instruction.textContent = 'hold the phone out · circle once'; startPresence(field);
   if (!orientationListening) requestOrientation();
 }
 function leaveContact() {
   if (contactPhase === 'silent') return;
   const wasConnected = contactPhase === 'responding' || encounterConfirmed;
   contactPhase = 'silent'; window.clearTimeout(contactTimer); contactTimer = null; stopPresence(); closeMicrophone();
-  connectionLostUntil = wasConnected ? Date.now() + 4000 : 0; encounterConfirmed = false; orientationHeading = null; orientationTravel = 0; motionTravel = 0; lastMotionTime = 0; lastGestureTime = 0; lastAcceleration = null; lastRotationVector = null; coherentMotionMs = 0; motionEvidenceMs = 0; interactionMovement = 0; orientationListening = false; stopContactBed(); window.removeEventListener('deviceorientation', captureHeading, true); window.removeEventListener('devicemotion', captureMotion, true); connectorTitle.textContent = 'connector'; instruction.textContent = wasConnected ? 'connection lost · move closer to reconnect' : journeyInstruction(); app.classList.remove('is-contact');
+  connectionLostUntil = wasConnected ? Date.now() + 4000 : 0; encounterConfirmed = false; orientationHeading = null; orientationTravel = 0; motionTravel = 0; lastMotionTime = 0; lastGestureTime = 0; lastAcceleration = null; lastRotationVector = null; coherentMotionMs = 0; motionEvidenceMs = 0; interactionMovement = 0; orientationListening = false; stopContactBed(); window.removeEventListener('deviceorientation', captureHeading, true); window.removeEventListener('devicemotion', captureMotion, true); connectorTitle.textContent = 'connector'; instruction.textContent = wasConnected ? 'connection lost' : journeyInstruction(); app.classList.remove('is-contact');
 }
 async function requestWakeLock() {
   if (!('wakeLock' in navigator)) return;
