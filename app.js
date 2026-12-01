@@ -1,5 +1,8 @@
 /* hummm — pcc contact field: tree data and GPS stay local in the browser. */
-const DATA_URL = 'data/perth-cultural-centre-trees.geojson';
+const DATA_URLS = [
+  'data/perth-cultural-centre-trees.geojson',
+  'data/perth-city-trees.geojson'
+];
 const INFLUENCE_RADIUS_METRES = 90;
 const CONTACT_RADIUS_METRES = 18;
 const CONTACT_EXIT_RADIUS_METRES = 28;
@@ -453,9 +456,16 @@ function startField() {
 }
 function stopField() { isWalking = false; window.clearTimeout(journeyInstructionTimer); journeyInstructionTimer = null; journeyStartedAt = 0; clearAudio(); releaseWakeLock(); if (watchId !== null) navigator.geolocation.clearWatch(watchId); watchId = null; app.classList.remove('active', 'is-threshold', 'is-living', 'is-contact'); startButton.disabled = false; startButton.textContent = 'begin encounter'; stopButton.disabled = true; connectorTitle.textContent = 'connector'; instruction.textContent = 'move · find a tree'; status.textContent = 'stopped'; gpsPoint.textContent = 'gps point · stopped'; treePoint.textContent = 'nearest tree · waiting'; debug.textContent = 'city of perth tree data · gps stays on this device.'; }
 document.addEventListener('visibilitychange', () => { if (isWalking && document.visibilityState === 'visible' && !wakeLock) requestWakeLock(); });
-fetch(DATA_URL).then((response) => { if (!response.ok) throw new Error('Tree data could not load'); return response.json(); }).then((data) => {
-  trees = data.features.filter((tree) => tree.geometry?.type === 'Point' && tree.properties?.RETIRED !== 'Yes').concat(manualContactTrees);
+Promise.all(DATA_URLS.map((url) => fetch(url).then((response) => { if (!response.ok) throw new Error(`Tree data could not load: ${url}`); return response.json(); }))).then((datasets) => {
+  const combined = datasets.flatMap((data) => data.features || []).filter((tree) => tree.geometry?.type === 'Point' && tree.properties?.RETIRED !== 'Yes');
+  const unique = new Map();
+  combined.forEach((tree) => {
+    const [lon, lat] = tree.geometry.coordinates;
+    const id = tree.properties?.TREE_ID || `${lon.toFixed(6)},${lat.toFixed(6)}`;
+    unique.set(`${id}|${lon.toFixed(6)}|${lat.toFixed(6)}`, tree);
+  });
+  trees = [...unique.values()].concat(manualContactTrees);
   treeDataLoaded = true;
-  app.setAttribute('aria-busy', 'false'); loader.hidden = true; startButton.disabled = false; startButton.textContent = 'begin encounter'; status.textContent = `${trees.length} perth trees ready`;
+  app.setAttribute('aria-busy', 'false'); loader.hidden = true; startButton.disabled = false; startButton.textContent = 'begin encounter'; status.textContent = `${trees.length} perth trees ready · 2 local fields`;
 }).catch(() => { app.setAttribute('aria-busy', 'false'); loaderText.textContent = 'connection unavailable'; status.textContent = 'tree data could not load'; debug.textContent = 'check your connection, then reload.'; });
 startButton.addEventListener('click', startField); stopButton.addEventListener('click', stopField);
