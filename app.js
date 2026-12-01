@@ -23,7 +23,7 @@ const loaderText = document.querySelector('#loaderText');
 const treePoint = document.querySelector('#treePoint');
 let trees = [], treeDataLoaded = false, audioContext = null, activeOscillators = [], fieldTimer = null, watchId = null, wakeLock = null, isWalking = false;
 let calibrationUntil = 0;
-let field = { life: 0, maturity: 0, diversity: 0, nearby: 0, nearest: null, canopy: 0 };
+let field = { life: 0, maturity: 0, diversity: 0, nearby: 0, nearest: null, canopy: 0, heat: 1 };
 let lastPosition = null, stationarySince = 0, lastWalkingSignalAt = 0;
 let selectedLocalTree = null;
 let contactPhase = 'silent', contactTimer = null, journeyInstructionTimer = null, journeyStartedAt = 0, connectionLostUntil = 0, presenceOscillator = null, presenceGain = null, presenceLfo = null, presenceLfoGain = null;
@@ -69,15 +69,18 @@ function readField(latitude, longitude) {
     nearby += 1;
     if (!nearest || distance < nearest.distance) nearest = { distance, tree, radius, signature: treeSignature(tree) };
   });
-  return { life: clamp(Math.sqrt(canopy / 42), 0, 1), maturity: clamp(maturity / 4.5, 0, 1), diversity: clamp(species.size / 5, 0, 1), nearby, nearest, canopy: clamp(canopy / 42, 0, 1) };
+  const canopySignal = clamp(canopy / 42, 0, 1);
+  // No live temperature feed is claimed here: heat is a local urban-pressure
+  // proxy, inferred from the absence of nearby canopy in the tree dataset.
+  return { life: clamp(Math.sqrt(canopy / 42), 0, 1), maturity: clamp(maturity / 4.5, 0, 1), diversity: clamp(species.size / 5, 0, 1), nearby, nearest, canopy: canopySignal, heat: clamp(1 - canopySignal * .86, 0, 1) };
 }
 function showConcreteBaseline() {
-  field = { life: 0, maturity: 0, diversity: 0, nearby: 0, nearest: null, canopy: 0 };
+  field = { life: 0, maturity: 0, diversity: 0, nearby: 0, nearest: null, canopy: 0, heat: 1 };
   connectorTitle.textContent = 'connector'; instruction.textContent = 'move · find a tree';
   app.classList.remove('is-threshold', 'is-living', 'is-contact');
   status.textContent = treeDataLoaded ? `tree data loaded · ${trees.length} perth trees` : 'gps active · finding a tree';
   gpsPoint.textContent = 'gps point · acquiring';
-  debug.textContent = 'signal 0 · maturity 0 · diversity 0 · gps waiting';
+  debug.textContent = 'heat proxy 100 · canopy 0 · gps waiting';
   treePoint.textContent = 'nearest tree · waiting';
 }
 function resetGestureState() {
@@ -111,7 +114,7 @@ function updateField(position) {
       selectedLocalTree.distance = distance;
       const distanceShift = Math.abs(distance - previousDistance);
       interactionMovement = clamp(interactionMovement + distanceShift / 6, 0, 1);
-      field = { ...field, life: Math.max(field.life, .8), maturity: Math.max(field.maturity, .55), diversity: Math.max(field.diversity, .2), nearby: Math.max(field.nearby, 1), nearest: selectedLocalTree, canopy: Math.max(field.canopy, .65) };
+      field = { ...field, life: Math.max(field.life, .35 + field.canopy * .5), maturity: Math.max(field.maturity, .25 + field.canopy * .35), diversity: Math.max(field.diversity, .2), nearby: Math.max(field.nearby, 1), nearest: selectedLocalTree, canopy: Math.max(field.canopy, .1), heat: clamp(1 - Math.max(field.canopy, .1) * .86, 0, 1) };
     } else {
       selectedLocalTree = null;
     }
@@ -122,7 +125,7 @@ function updateField(position) {
     if (distance <= GESTURE_EXIT_RADIUS_METRES) {
       selectedLocalTree.distance = distance;
       if (!field.nearest || distance < field.nearest.distance) {
-        field = { ...field, life: Math.max(field.life, .8), maturity: Math.max(field.maturity, .55), diversity: Math.max(field.diversity, .2), nearby: Math.max(field.nearby, 1), nearest: selectedLocalTree, canopy: Math.max(field.canopy, .65) };
+        field = { ...field, life: Math.max(field.life, .35 + field.canopy * .5), maturity: Math.max(field.maturity, .25 + field.canopy * .35), diversity: Math.max(field.diversity, .2), nearby: Math.max(field.nearby, 1), nearest: selectedLocalTree, canopy: Math.max(field.canopy, .1), heat: clamp(1 - Math.max(field.canopy, .1) * .86, 0, 1) };
       }
     } else selectedLocalTree = null;
   }
@@ -147,7 +150,7 @@ function updateField(position) {
   const nearestText = field.nearest ? ` · nearest ${Math.round(field.nearest.distance)}m` : '';
   status.textContent = `${field.nearby} trees within ${INFLUENCE_RADIUS_METRES}m${nearestText}`;
   gpsPoint.textContent = `gps point · ${position.coords.latitude.toFixed(4)}, ${position.coords.longitude.toFixed(4)} · ±${Math.round(position.coords.accuracy)}m`;
-  debug.textContent = `signal ${Math.round(field.life * 100)} · maturity ${Math.round(field.maturity * 100)} · diversity ${Math.round(field.diversity * 100)} · gps ±${Math.round(position.coords.accuracy)}m${wakeLock ? ' · screen awake' : ''}`;
+  debug.textContent = `heat proxy ${Math.round(field.heat * 100)} · canopy ${Math.round(field.canopy * 100)} · gps ±${Math.round(position.coords.accuracy)}m${wakeLock ? ' · screen awake' : ''}`;
   const nearestLabel = field.nearest?.tree.properties?.MANUAL_CONTACT ? 'local encounter' : 'nearest tree';
   treePoint.textContent = field.nearest ? `${nearestLabel} · ${field.nearest.signature.name} · ${Math.round(field.nearest.distance)}m · id ${field.nearest.signature.id}` : 'nearest tree · none in range';
   if (isWalking && connectionLostUntil <= Date.now() && field.nearest && field.nearest.distance <= CONTACT_RADIUS_METRES) enterContact();
@@ -160,8 +163,8 @@ function playPulse(context, { frequency, strength, offset, duration, type = 'sin
   oscillator.addEventListener('ended', () => { activeOscillators = activeOscillators.filter((active) => active !== oscillator); }, { once: true });
 }
 function createConcretePattern(context, reading) {
-  const density = clamp((reading.nearby || 0) / 8, 0, 1), strength = .34 + density * .06;
-  playPulse(context, { frequency: 44 + density * 2, strength, offset: 0, duration: 125 });
+  const density = clamp((reading.nearby || 0) / 8, 0, 1), heat = reading.heat ?? 1, strength = .32 + density * .06 + heat * .1;
+  playPulse(context, { frequency: 42 + heat * 6 + density * 2, strength, offset: 0, duration: 125 });
 }
 function createCalibrationPattern(context) {
   const flutter = 44 + Math.sin(Date.now() / 170) * 5;
@@ -214,7 +217,7 @@ function createContactPattern(context, reading) {
 function startContactBed(context, reading) {
   if (contactBed) return;
   const signature = reading.nearest?.signature || treeSignature(reading.nearest?.tree || manualContactTrees[0]);
-  const scale = signature.scale, base = 31 + scale * 9 + (signature.seed % 5);
+  const scale = signature.scale, heat = reading.heat ?? 1, base = 31 + scale * 9 + heat * 7 + (signature.seed % 5);
   const profile = signature.profile;
   const master = context.createGain(), modulation = context.createGain(), lfo = context.createOscillator();
   const nodes = [], now = context.currentTime;
@@ -240,8 +243,9 @@ function updateContactBed(reading) {
   const context = getAudioContext(); if (!context) return;
   const signature = contactBed.signature, distance = reading.nearest?.distance ?? 18;
   const proximity = clamp(1 - distance / 45, 0, 1), movement = interactionMovement;
-  contactBed.master.gain.setTargetAtTime(.31 + signature.scale * .1 + proximity * .1 + movement * .08, context.currentTime, .28);
-  contactBed.modulation.gain.setTargetAtTime(.07 + movement * .11 + (signature.profile === 'under strain' ? .04 : 0), context.currentTime, .32);
+  const heat = reading.heat ?? 1;
+  contactBed.master.gain.setTargetAtTime(.31 + signature.scale * .1 + proximity * .1 + heat * .08 + movement * .08, context.currentTime, .28);
+  contactBed.modulation.gain.setTargetAtTime(.07 + heat * .06 + movement * .11 + (signature.profile === 'under strain' ? .04 : 0), context.currentTime, .32);
   contactBed.nodes.forEach((layer, index) => {
     const drift = Math.sin(Date.now() / (1600 + index * 430) + signature.offset * 7) * (1.2 + movement * 5);
     layer.oscillator.frequency.setTargetAtTime(layer.base + drift, context.currentTime, .22);
@@ -310,7 +314,8 @@ function selectLocalEncounter() {
   if (!isWalking || contactPhase !== 'silent' || !lastPosition) return;
   if (!field.nearest || field.nearest.distance > GESTURE_RADIUS_METRES) {
     const tree = { type: 'Feature', geometry: { type: 'Point', coordinates: [lastPosition.coords.longitude, lastPosition.coords.latitude] }, properties: { TREE_ID: `unmapped-${Math.round(lastPosition.coords.latitude * 100000)}-${Math.round(lastPosition.coords.longitude * 100000)}`, COMMON_NAME: 'unmapped tree', TREE_HEIGHT: 12, MANUAL_CONTACT: true } };
-    field = { ...field, life: .8, maturity: .55, diversity: .2, nearby: 1, nearest: { distance: 0, tree, radius: canopyRadius(tree), signature: treeSignature(tree) }, canopy: .65 };
+    const surroundingCanopy = field.canopy;
+    field = { ...field, life: Math.max(field.life, .35 + surroundingCanopy * .5), maturity: Math.max(field.maturity, .25 + surroundingCanopy * .35), diversity: Math.max(field.diversity, .2), nearby: Math.max(field.nearby, 1), nearest: { distance: 0, tree, radius: canopyRadius(tree), signature: treeSignature(tree) }, canopy: Math.max(surroundingCanopy, .1), heat: clamp(1 - Math.max(surroundingCanopy, .1) * .86, 0, 1) };
     selectedLocalTree = field.nearest;
   }
   selectedLocalTree = field.nearest;
@@ -420,7 +425,7 @@ async function releaseWakeLock() { if (wakeLock) { await wakeLock.release(); wak
 function locationError(error) { isWalking = false; clearAudio(); releaseWakeLock(); startButton.disabled = false; startButton.textContent = 'try again'; stopButton.disabled = true; status.textContent = 'location unavailable'; gpsPoint.textContent = 'gps point · unavailable'; treePoint.textContent = 'nearest tree · unavailable'; debug.textContent = error.code === 1 ? 'allow location access, then try again.' : 'move outside or wait for a clearer gps signal.'; }
 function locationProbeError(error) {
   if (error.code === 1) locationError(error);
-  else if (isWalking) debug.textContent = 'signal 0 · maturity 0 · diversity 0 · gps still searching';
+  else if (isWalking) debug.textContent = 'heat proxy 100 · canopy 0 · gps still searching';
 }
 function startField() {
   if (!navigator.geolocation) { status.textContent = 'location is unavailable in this browser'; return; }
