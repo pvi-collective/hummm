@@ -3,6 +3,8 @@ const DATA_URLS = [
   'data/perth-cultural-centre-trees.geojson',
   'data/perth-city-trees.geojson'
 ];
+const MUSIC_URL = 'data/x-topia-theme-02.mp3';
+const MUSIC_DELAY_MS = 10000;
 const INFLUENCE_RADIUS_METRES = 90;
 const CONTACT_RADIUS_METRES = 18;
 const CONTACT_EXIT_RADIUS_METRES = 28;
@@ -30,7 +32,7 @@ let field = { life: 0, maturity: 0, diversity: 0, nearby: 0, nearest: null, cano
 let lastPosition = null, stationarySince = 0, lastWalkingSignalAt = 0;
 let selectedLocalTree = null;
 let contactPhase = 'silent', contactTimer = null, journeyInstructionTimer = null, journeyStartedAt = 0, connectionLostUntil = 0, presenceOscillator = null, presenceGain = null, presenceLfo = null, presenceLfoGain = null;
-let contactBed = null, lastContactAccentAt = 0;
+let contactBed = null, lastContactAccentAt = 0, musicBuffer = null, musicSource = null, musicGain = null, musicTimer = null, musicDueAt = 0, musicWaitingForStart = false;
 let orientationPermissionState = 'unknown';
 let orientationListening = false, orientationHeading = null, orientationTravel = 0, motionTravel = 0, lastMotionTime = 0, lastGestureTime = 0, lastAcceleration = null, lastRotationVector = null, coherentMotionMs = 0, motionEvidenceMs = 0, interactionMovement = 0, encounterConfirmed = false;
 const manualContactTrees = [
@@ -264,6 +266,24 @@ function stopContactBed() {
   try { contactBed.lfo.stop(); } catch { /* already stopped */ }
   contactBed = null; lastContactAccentAt = 0;
 }
+function stopMusic() {
+  window.clearTimeout(musicTimer); musicTimer = null; musicDueAt = 0; musicWaitingForStart = false;
+  if (musicGain && audioContext) musicGain.gain.setTargetAtTime(.0001, audioContext.currentTime, .8);
+  if (musicSource) { try { musicSource.stop(audioContext.currentTime + .85); } catch { /* already stopped */ } }
+  musicSource = null; musicGain = null;
+}
+function startMusic() {
+  if (!musicBuffer || !isWalking || contactPhase !== 'responding' || musicSource) return;
+  const context = getAudioContext(); if (!context) return;
+  const source = context.createBufferSource(), gain = context.createGain(), now = context.currentTime;
+  source.buffer = musicBuffer; source.loop = false; gain.gain.setValueAtTime(.0001, now); gain.gain.linearRampToValueAtTime(.18, now + 2.5);
+  source.connect(gain); gain.connect(context.destination); source.start(now); source.onended = () => { if (musicSource === source) { musicSource = null; musicGain = null; } };
+  musicSource = source; musicGain = gain; musicWaitingForStart = false; status.textContent = 'connection open · sound entering';
+}
+function scheduleMusic() {
+  window.clearTimeout(musicTimer); musicDueAt = Date.now() + MUSIC_DELAY_MS; musicWaitingForStart = true;
+  musicTimer = window.setTimeout(() => { musicTimer = null; startMusic(); }, MUSIC_DELAY_MS);
+}
 function createArrivalPattern(context, reading) {
   const signature = reading.nearest?.signature || treeSignature(reading.nearest?.tree || manualContactTrees[0]);
   const scale = signature.scale, base = 35 + scale * 11 + (signature.seed % 6), strength = .96 + scale * .16, wobble = signature.irregularity * 150;
@@ -306,7 +326,7 @@ function closeMicrophone() {
 function clearAudio() {
   window.clearTimeout(fieldTimer); fieldTimer = null; window.clearTimeout(contactTimer); contactTimer = null;
   activeOscillators.forEach((oscillator) => { try { oscillator.stop(); } catch { /* already ended */ } });
-  activeOscillators = []; stopPresence(); stopContactBed(); closeMicrophone(); contactPhase = 'silent'; connectionLostUntil = 0; selectedLocalTree = null; lastPosition = null; stationarySince = 0; lastWalkingSignalAt = 0; orientationListening = false; orientationHeading = null; orientationTravel = 0; motionTravel = 0; lastMotionTime = 0; lastGestureTime = 0; lastAcceleration = null; lastRotationVector = null; coherentMotionMs = 0; motionEvidenceMs = 0;
+  activeOscillators = []; stopPresence(); stopContactBed(); stopMusic(); closeMicrophone(); contactPhase = 'silent'; connectionLostUntil = 0; selectedLocalTree = null; lastPosition = null; stationarySince = 0; lastWalkingSignalAt = 0; orientationListening = false; orientationHeading = null; orientationTravel = 0; motionTravel = 0; lastMotionTime = 0; lastGestureTime = 0; lastAcceleration = null; lastRotationVector = null; coherentMotionMs = 0; motionEvidenceMs = 0;
   window.removeEventListener('deviceorientation', captureHeading, true); window.removeEventListener('devicemotion', captureMotion, true);
 }
 function startPresence() {
@@ -409,7 +429,7 @@ function confirmEncounter(message = 'the connection is open') {
   if (encounterConfirmed || contactPhase === 'silent') return;
   encounterConfirmed = true; contactPhase = 'responding'; window.clearTimeout(contactTimer); contactTimer = null;
   interactionMovement = 0; app.classList.add('is-contact'); connectorTitle.textContent = 'contact'; instruction.textContent = 'connection open';
-  const context = getAudioContext(); if (context) { createArrivalPattern(context, field); startContactBed(context, field); }
+  const context = getAudioContext(); if (context) { createArrivalPattern(context, field); startContactBed(context, field); } scheduleMusic();
 }
 function enterContact() {
   if (contactPhase !== 'silent') return;
@@ -420,7 +440,7 @@ function leaveContact() {
   if (contactPhase === 'silent') return;
   const wasConnected = contactPhase === 'responding' || encounterConfirmed;
   contactPhase = 'silent'; window.clearTimeout(contactTimer); contactTimer = null; stopPresence(); closeMicrophone();
-  connectionLostUntil = wasConnected ? Date.now() + 4000 : 0; encounterConfirmed = false; orientationHeading = null; orientationTravel = 0; motionTravel = 0; lastMotionTime = 0; lastGestureTime = 0; lastAcceleration = null; lastRotationVector = null; coherentMotionMs = 0; motionEvidenceMs = 0; interactionMovement = 0; orientationListening = false; stopContactBed(); window.removeEventListener('deviceorientation', captureHeading, true); window.removeEventListener('devicemotion', captureMotion, true); connectorTitle.textContent = 'connector'; instruction.textContent = wasConnected ? 'connection lost' : journeyInstruction(); app.classList.remove('is-contact');
+  connectionLostUntil = wasConnected ? Date.now() + 4000 : 0; encounterConfirmed = false; orientationHeading = null; orientationTravel = 0; motionTravel = 0; lastMotionTime = 0; lastGestureTime = 0; lastAcceleration = null; lastRotationVector = null; coherentMotionMs = 0; motionEvidenceMs = 0; interactionMovement = 0; orientationListening = false; stopContactBed(); stopMusic(); window.removeEventListener('deviceorientation', captureHeading, true); window.removeEventListener('devicemotion', captureMotion, true); connectorTitle.textContent = 'connector'; instruction.textContent = wasConnected ? 'connection lost' : journeyInstruction(); app.classList.remove('is-contact');
 }
 async function requestWakeLock() {
   if (!('wakeLock' in navigator)) return;
@@ -468,4 +488,9 @@ Promise.all(DATA_URLS.map((url) => fetch(url).then((response) => { if (!response
   treeDataLoaded = true;
   app.setAttribute('aria-busy', 'false'); loader.hidden = true; startButton.disabled = false; startButton.textContent = 'begin encounter'; status.textContent = `${trees.length} perth trees ready · 2 local fields`;
 }).catch(() => { app.setAttribute('aria-busy', 'false'); loaderText.textContent = 'connection unavailable'; status.textContent = 'tree data could not load'; debug.textContent = 'check your connection, then reload.'; });
+fetch(MUSIC_URL).then((response) => { if (!response.ok) throw new Error('Sound piece could not load'); return response.arrayBuffer(); }).then((buffer) => { const context = getAudioContext(); if (!context) return null; return context.decodeAudioData(buffer); }).then((decoded) => {
+  if (!decoded) return;
+  musicBuffer = decoded;
+  if (musicWaitingForStart && musicDueAt && Date.now() >= musicDueAt) startMusic();
+}).catch(() => { /* the haptic encounter remains available without the optional sound layer */ });
 startButton.addEventListener('click', startField); stopButton.addEventListener('click', stopField);
