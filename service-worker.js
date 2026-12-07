@@ -1,4 +1,4 @@
-const CACHE = 'hummm-connector-v0.28.0';
+const CACHE = 'hummm-connector-v0.27.0';
 const FILES = ['./', './index.html', './style.css', './app.js', './manifest.json', './data/perth-cultural-centre-trees.geojson', './data/perth-city-trees.geojson', './data/x-topia-theme-02.mp3'];
 
 self.addEventListener('install', event => event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(FILES)).then(() => self.skipWaiting())));
