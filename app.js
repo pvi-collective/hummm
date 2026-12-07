@@ -3,7 +3,7 @@ const DATA_URLS = [
   'data/perth-cultural-centre-trees.geojson',
   'data/perth-city-trees.geojson'
 ];
-const MUSIC_URL = 'data/x-topia-theme-02.mp3';
+const MUSIC_URL = 'data/x-topia-love-music.mp3';
 const MUSIC_DELAY_MS = 12000;
 const INFLUENCE_RADIUS_METRES = 90;
 const CONTACT_RADIUS_METRES = 18;
