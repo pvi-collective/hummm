@@ -5,6 +5,7 @@ const DATA_URLS = [
 ];
 const MUSIC_URL = 'data/x-topia-love-music.mp3';
 const MUSIC_DELAY_MS = 12000;
+const MANUAL_MODE = new URLSearchParams(window.location.search).get('manual') === '1';
 const INFLUENCE_RADIUS_METRES = 90;
 const CONTACT_RADIUS_METRES = 18;
 const CONTACT_EXIT_RADIUS_METRES = 28;
@@ -85,7 +86,7 @@ function showConcreteBaseline() {
   field = { life: 0, maturity: 0, diversity: 0, nearby: 0, nearest: null, canopy: 0, impervious: 1, heat: 1 };
   connectorTitle.textContent = 'connector'; instruction.textContent = 'move · find a tree';
   app.classList.remove('is-threshold', 'is-living', 'is-contact');
-  status.textContent = treeDataLoaded ? `tree data loaded · ${trees.length} perth trees` : 'gps active · finding a tree';
+  status.textContent = treeDataLoaded ? `tree data loaded · ${trees.length} perth trees${MANUAL_MODE ? ' · manual test mode' : ''}` : 'gps active · finding a tree';
   gpsPoint.textContent = 'gps point · acquiring';
   debug.textContent = 'heat proxy 100 · impervious 100 · canopy 0 · gps waiting';
   treePoint.textContent = 'nearest tree · waiting';
@@ -337,6 +338,11 @@ function normaliseHeading(value) { return (value + 360) % 360; }
 function headingDelta(from, to) { let delta = normaliseHeading(to - from); return delta > 180 ? delta - 360 : delta; }
 function selectLocalEncounter() {
   if (!isWalking || contactPhase !== 'silent' || !lastPosition) return;
+  const mappedTreeNearby = field.nearest && field.nearest.distance <= CONTACT_RADIUS_METRES;
+  if (!mappedTreeNearby && !MANUAL_MODE) {
+    connectorTitle.textContent = 'connector'; instruction.textContent = 'no tree in range'; status.textContent = 'move closer to a tree before connecting';
+    return;
+  }
   if (!field.nearest || field.nearest.distance > GESTURE_RADIUS_METRES) {
     const tree = { type: 'Feature', geometry: { type: 'Point', coordinates: [lastPosition.coords.longitude, lastPosition.coords.latitude] }, properties: { TREE_ID: `unmapped-${Math.round(lastPosition.coords.latitude * 100000)}-${Math.round(lastPosition.coords.longitude * 100000)}`, COMMON_NAME: 'unmapped tree', TREE_HEIGHT: 12, MANUAL_CONTACT: true } };
     const surroundingCanopy = field.canopy;
@@ -486,7 +492,7 @@ Promise.all(DATA_URLS.map((url) => fetch(url).then((response) => { if (!response
   });
   trees = [...unique.values()].concat(manualContactTrees);
   treeDataLoaded = true;
-  app.setAttribute('aria-busy', 'false'); loader.hidden = true; startButton.disabled = false; startButton.textContent = 'begin encounter'; status.textContent = `${trees.length} perth trees ready · 2 local fields`;
+  app.setAttribute('aria-busy', 'false'); loader.hidden = true; startButton.disabled = false; startButton.textContent = 'begin encounter'; status.textContent = `${trees.length} perth trees ready · 2 local fields${MANUAL_MODE ? ' · manual test mode' : ''}`;
 }).catch(() => { app.setAttribute('aria-busy', 'false'); loaderText.textContent = 'connection unavailable'; status.textContent = 'tree data could not load'; debug.textContent = 'check your connection, then reload.'; });
 fetch(MUSIC_URL).then((response) => { if (!response.ok) throw new Error('Sound piece could not load'); return response.arrayBuffer(); }).then((buffer) => { const context = getAudioContext(); if (!context) return null; return context.decodeAudioData(buffer); }).then((decoded) => {
   if (!decoded) return;
