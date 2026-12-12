@@ -38,7 +38,9 @@ let orientationPermissionState = 'unknown';
 let orientationListening = false, orientationHeading = null, orientationTravel = 0, motionTravel = 0, lastMotionTime = 0, lastGestureTime = 0, lastAcceleration = null, lastRotationVector = null, coherentMotionMs = 0, motionEvidenceMs = 0, interactionMovement = 0, encounterConfirmed = false;
 const manualContactTrees = [
   { type: 'Feature', geometry: { type: 'Point', coordinates: [115.86011825711716, -31.950042702115724] }, properties: { TREE_ID: 'hummm-contact-a', BOTANICAL_NAME: 'local tree · northbridge contact', COMMON_NAME: 'contact tree', TREE_HEIGHT: 12, MANUAL_CONTACT: true } },
-  { type: 'Feature', geometry: { type: 'Point', coordinates: [115.860145, -31.950025] }, properties: { TREE_ID: 'hummm-contact-b', BOTANICAL_NAME: 'local tree · northbridge contact', COMMON_NAME: 'contact tree', TREE_HEIGHT: 9, MANUAL_CONTACT: true } }
+  { type: 'Feature', geometry: { type: 'Point', coordinates: [115.860145, -31.950025] }, properties: { TREE_ID: 'hummm-contact-b', BOTANICAL_NAME: 'local tree · northbridge contact', COMMON_NAME: 'contact tree', TREE_HEIGHT: 9, MANUAL_CONTACT: true } },
+  { type: 'Feature', geometry: { type: 'Point', coordinates: [115.82348, -31.97430] }, properties: { TREE_ID: 'pt-tree-1', BOTANICAL_NAME: 'Perth Festival presentation tree', COMMON_NAME: 'PT tree 1', TREE_HEIGHT: 12, MANUAL_CONTACT: true } },
+  { type: 'Feature', geometry: { type: 'Point', coordinates: [115.82351, -31.97403] }, properties: { TREE_ID: 'pt-tree-2', BOTANICAL_NAME: 'Perth Festival presentation tree', COMMON_NAME: 'PT tree 2', TREE_HEIGHT: 12, MANUAL_CONTACT: true } }
 ];
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const treeHeight = (tree) => clamp(Number(tree.properties?.TREE_HEIGHT) || 8, 3, 30);
