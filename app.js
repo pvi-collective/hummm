@@ -173,7 +173,7 @@ function playPulse(context, { frequency, strength, offset, duration, type = 'sin
   oscillator.addEventListener('ended', () => { activeOscillators = activeOscillators.filter((active) => active !== oscillator); }, { once: true });
 }
 function createConcretePattern(context, reading) {
-  const density = clamp((reading.nearby || 0) / 8, 0, 1), heat = reading.heat ?? 1, strength = (.32 + density * .06 + heat * .1) * .6;
+  const density = clamp((reading.nearby || 0) / 8, 0, 1), heat = reading.heat ?? 1, strength = (.32 + density * .06 + heat * .1) * .3;
   playPulse(context, { frequency: 42 + heat * 6 + density * 2, strength, offset: 0, duration: 125 });
 }
 function createCalibrationPattern(context) {
