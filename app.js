@@ -173,13 +173,13 @@ function playPulse(context, { frequency, strength, offset, duration, type = 'sin
   oscillator.addEventListener('ended', () => { activeOscillators = activeOscillators.filter((active) => active !== oscillator); }, { once: true });
 }
 function createConcretePattern(context, reading) {
-  const density = clamp((reading.nearby || 0) / 8, 0, 1), heat = reading.heat ?? 1, strength = .32 + density * .06 + heat * .1;
+  const density = clamp((reading.nearby || 0) / 8, 0, 1), heat = reading.heat ?? 1, strength = (.32 + density * .06 + heat * .1) * .6;
   playPulse(context, { frequency: 42 + heat * 6 + density * 2, strength, offset: 0, duration: 125 });
 }
 function createCalibrationPattern(context) {
   const flutter = 44 + Math.sin(Date.now() / 170) * 5;
-  playPulse(context, { frequency: flutter, strength: .3, offset: 0, duration: 105 });
-  if (Math.random() > .28) playPulse(context, { frequency: flutter + 6, strength: .22, offset: 145, duration: 80, type: 'triangle' });
+  playPulse(context, { frequency: flutter, strength: .18, offset: 0, duration: 105 });
+  if (Math.random() > .28) playPulse(context, { frequency: flutter + 6, strength: .132, offset: 145, duration: 80, type: 'triangle' });
 }
 function createThresholdPattern(context, reading) {
   createConcretePattern(context, reading);
