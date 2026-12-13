@@ -13,8 +13,10 @@ const CONNECTION_EXIT_RADIUS_METRES = 12;
 const GESTURE_RADIUS_METRES = 45;
 const GESTURE_EXIT_RADIUS_METRES = 55;
 const GPS_STATIONARY_DRIFT_METRES = 6;
-const ROTATION_TARGET_DEGREES = 150;
-const GESTURE_IDLE_RESET_MS = 700;
+// Require a deliberate, nearly complete phone rotation. Heading drift alone
+// (standing up, walking, or turning the body) must not open the connection.
+const ROTATION_TARGET_DEGREES = 315;
+const GESTURE_IDLE_RESET_MS = 950;
 const LISTEN_DURATION_MS = 3200;
 const app = document.querySelector('#app');
 const instruction = document.querySelector('#instruction');
@@ -35,7 +37,7 @@ let selectedLocalTree = null;
 let contactPhase = 'silent', contactTimer = null, journeyInstructionTimer = null, journeyStartedAt = 0, connectionLostUntil = 0, presenceOscillator = null, presenceGain = null, presenceLfo = null, presenceLfoGain = null;
 let contactBed = null, lastContactAccentAt = 0, musicBuffer = null, musicSource = null, musicGain = null, musicTimer = null, musicDueAt = 0, musicWaitingForStart = false;
 let orientationPermissionState = 'unknown';
-let orientationListening = false, orientationHeading = null, orientationTravel = 0, motionTravel = 0, lastMotionTime = 0, lastGestureTime = 0, lastAcceleration = null, lastRotationVector = null, coherentMotionMs = 0, motionEvidenceMs = 0, interactionMovement = 0, encounterConfirmed = false;
+let orientationListening = false, orientationHeading = null, orientationTravel = 0, motionTravel = 0, lastMotionTime = 0, lastGestureTime = 0, lastDeliberateMotionAt = 0, lastAcceleration = null, lastRotationVector = null, coherentMotionMs = 0, motionEvidenceMs = 0, interactionMovement = 0, encounterConfirmed = false;
 const manualContactTrees = [
   { type: 'Feature', geometry: { type: 'Point', coordinates: [115.86011825711716, -31.950042702115724] }, properties: { TREE_ID: 'hummm-contact-a', BOTANICAL_NAME: 'local tree · northbridge contact', COMMON_NAME: 'contact tree', TREE_HEIGHT: 12, MANUAL_CONTACT: true } },
   { type: 'Feature', geometry: { type: 'Point', coordinates: [115.860145, -31.950025] }, properties: { TREE_ID: 'hummm-contact-b', BOTANICAL_NAME: 'local tree · northbridge contact', COMMON_NAME: 'contact tree', TREE_HEIGHT: 9, MANUAL_CONTACT: true } },
@@ -95,7 +97,7 @@ function showConcreteBaseline() {
 }
 function resetGestureState() {
   orientationHeading = null; orientationTravel = 0; motionTravel = 0; lastMotionTime = 0;
-  lastGestureTime = 0; lastAcceleration = null; lastRotationVector = null;
+  lastGestureTime = 0; lastDeliberateMotionAt = 0; lastAcceleration = null; lastRotationVector = null;
   coherentMotionMs = 0; motionEvidenceMs = 0;
 }
 function journeyInstruction() {
@@ -360,13 +362,23 @@ function selectLocalEncounter() {
   // arm sweep. This is especially important for an unmapped/local encounter:
   // creating the temporary tree must never connect by itself.
   startPresence(field);
-  if (contactPhase === 'presence' && !encounterConfirmed) confirmEncounter('the connection is open');
 }
 function captureHeading(event) {
   if (!orientationListening || typeof event.alpha !== 'number') return;
   const heading = normaliseHeading(360 - event.alpha);
+  const now = Date.now();
   if (orientationHeading === null) orientationHeading = heading;
-  else { const delta = Math.abs(headingDelta(orientationHeading, heading)); const stationary = stationarySince && Date.now() - stationarySince > 1200 && Date.now() - lastWalkingSignalAt > 1200; if (!encounterConfirmed && stationary && delta > 2) orientationTravel += delta; if (encounterConfirmed && delta > 3) interactionMovement = clamp(interactionMovement + delta / 90, 0, 1); orientationHeading = heading; checkRotationProgress(); }
+  else {
+    const delta = Math.abs(headingDelta(orientationHeading, heading));
+    const stationary = stationarySince && now - stationarySince > 1200 && now - lastWalkingSignalAt > 1200;
+    // Only let heading travel count when motion sensors have recently
+    // confirmed a coherent arm movement. This blocks GPS/compass drift and
+    // incidental movement while walking from completing the gesture.
+    const deliberateWindow = now - lastDeliberateMotionAt < 420;
+    if (!encounterConfirmed && stationary && deliberateWindow && delta > 2) orientationTravel += delta;
+    if (encounterConfirmed && delta > 3) interactionMovement = clamp(interactionMovement + delta / 90, 0, 1);
+    orientationHeading = heading; checkRotationProgress();
+  }
 }
 function captureMotion(event) {
   if (!orientationListening || !event.rotationRate) return;
@@ -380,7 +392,7 @@ function captureMotion(event) {
   const physicalWalking = false;
   if (gpsWalking || physicalWalking) {
     lastWalkingSignalAt = Date.now();
-    orientationTravel = 0; motionTravel = 0; coherentMotionMs = 0; motionEvidenceMs = 0; lastGestureTime = 0; return;
+    orientationTravel = 0; motionTravel = 0; coherentMotionMs = 0; motionEvidenceMs = 0; lastGestureTime = 0; lastDeliberateMotionAt = 0; return;
   }
   const now = event.timeStamp || performance.now(), elapsed = lastMotionTime ? Math.min((now - lastMotionTime) / 1000, .2) : 0;
   lastMotionTime = now;
@@ -392,7 +404,7 @@ function captureMotion(event) {
   const coherence = rotationVector && lastRotationVector ? rotationVector.x * lastRotationVector.x + rotationVector.y * lastRotationVector.y + rotationVector.z * lastRotationVector.z : 0;
   const deliberateMotion = rate > 3 && (!acceleration || accelerationChange > .05) && coherence > .2;
   if (rotationVector) lastRotationVector = rotationVector;
-  if (deliberateMotion) { if (lastGestureTime && now - lastGestureTime > GESTURE_IDLE_RESET_MS) { orientationTravel = 0; motionTravel = 0; coherentMotionMs = 0; motionEvidenceMs = 0; } lastGestureTime = now; motionTravel += rate * elapsed; coherentMotionMs += elapsed * 1000; motionEvidenceMs += elapsed * 1000; }
+  if (deliberateMotion) { if (lastGestureTime && now - lastGestureTime > GESTURE_IDLE_RESET_MS) { orientationTravel = 0; motionTravel = 0; coherentMotionMs = 0; motionEvidenceMs = 0; } lastGestureTime = now; lastDeliberateMotionAt = Date.now(); motionTravel += rate * elapsed; coherentMotionMs += elapsed * 1000; motionEvidenceMs += elapsed * 1000; }
   else { coherentMotionMs = Math.max(0, coherentMotionMs - elapsed * 1800); motionEvidenceMs = Math.max(0, motionEvidenceMs - elapsed * 1800); motionTravel = Math.max(0, motionTravel - rate * elapsed * .7); }
   if (encounterConfirmed) interactionMovement = clamp(interactionMovement + rate * elapsed / 180, 0, 1);
   checkRotationProgress();
@@ -406,7 +418,7 @@ function checkRotationProgress() {
   // Heading change alone is too permissive: standing up or turning the body can
   // create a large alpha delta. Require sustained, deliberate device motion as
   // corroborating evidence for the full-circle gesture.
-  const deliberateSweep = motionTravel >= 55 || (coherentMotionMs >= 360 && motionEvidenceMs >= 260);
+  const deliberateSweep = motionTravel >= 140 || (coherentMotionMs >= 700 && motionEvidenceMs >= 500);
   if (stationary && travel >= ROTATION_TARGET_DEGREES && deliberateSweep) {
   connectorTitle.textContent = 'tree nearby'; instruction.textContent = 'hold the phone out · circle once';
     if (contactPhase === 'presence') confirmEncounter('the connection is open');
