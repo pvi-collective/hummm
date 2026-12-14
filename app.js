@@ -347,7 +347,11 @@ function selectLocalEncounter() {
     connectorTitle.textContent = 'connector'; instruction.textContent = 'no tree in range'; status.textContent = 'move closer to a tree before connecting';
     return;
   }
-  if (!field.nearest || field.nearest.distance > GESTURE_RADIUS_METRES) {
+  // In manual mode, nearby mapped points must not hijack a local test. If the
+  // participant is not genuinely within the mapped contact radius, construct
+  // the encounter at their current position instead.
+  const useLocalTestPoint = MANUAL_MODE && !mappedTreeNearby;
+  if (useLocalTestPoint || !field.nearest || field.nearest.distance > GESTURE_RADIUS_METRES) {
     const tree = { type: 'Feature', geometry: { type: 'Point', coordinates: [lastPosition.coords.longitude, lastPosition.coords.latitude] }, properties: { TREE_ID: `unmapped-${Math.round(lastPosition.coords.latitude * 100000)}-${Math.round(lastPosition.coords.longitude * 100000)}`, COMMON_NAME: 'unmapped tree', TREE_HEIGHT: 12, MANUAL_CONTACT: true } };
     const surroundingCanopy = field.canopy;
     field = { ...field, life: Math.max(field.life, .35 + surroundingCanopy * .5), maturity: Math.max(field.maturity, .25 + surroundingCanopy * .35), diversity: Math.max(field.diversity, .2), nearby: Math.max(field.nearby, 1), nearest: { distance: 0, tree, radius: canopyRadius(tree), signature: treeSignature(tree) }, canopy: Math.max(surroundingCanopy, .1), impervious: field.impervious, heat: field.heat };
