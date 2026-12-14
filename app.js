@@ -342,7 +342,10 @@ function normaliseHeading(value) { return (value + 360) % 360; }
 function headingDelta(from, to) { let delta = normaliseHeading(to - from); return delta > 180 ? delta - 360 : delta; }
 function selectLocalEncounter() {
   if (!isWalking || contactPhase !== 'silent' || !lastPosition) return;
-  const mappedTreeNearby = field.nearest && field.nearest.distance <= CONTACT_RADIUS_METRES;
+  // Manual mode is an instrument test, not a lookup test: always anchor the
+  // encounter at the participant's current position. This prevents one of the
+  // fixed demonstration points from being selected just because it is nearby.
+  const mappedTreeNearby = !MANUAL_MODE && field.nearest && field.nearest.distance <= CONTACT_RADIUS_METRES;
   if (!mappedTreeNearby && !MANUAL_MODE) {
     connectorTitle.textContent = 'connector'; instruction.textContent = 'no tree in range'; status.textContent = 'move closer to a tree before connecting';
     return;
